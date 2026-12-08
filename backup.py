@@ -41,6 +41,11 @@ def _engine():
     for prefix in ("postgres://", "postgresql://"):
         if url.startswith(prefix):
             url = "postgresql+psycopg2://" + url[len(prefix):]
+    # ServerByt MariaDB: mysql:// becomes mysql+pymysql:// with utf8mb4.
+    if url.startswith("mysql://"):
+        url = "mysql+pymysql://" + url[len("mysql://"):]
+        if "?" not in url:
+            url += "?charset=utf8mb4"
     return create_engine(url)
 
 
@@ -60,12 +65,19 @@ def _ordered_tables(engine):
     return [t.name for t in md.sorted_tables]  # parents before children
 
 
+def _q(engine, name):
+    """Quote an identifier the way the connected database expects:
+    "name" on PostgreSQL, `name` on MySQL. Table names come from the
+    database itself (reflection), never from user input."""
+    return engine.dialect.identifier_preparer.quote(name)
+
+
 def backup(out):
     engine = _engine()
     data = {"format": FORMAT, "created_at": dt.datetime.now(dt.timezone.utc).isoformat(), "tables": {}}
     with engine.connect() as c:
         for name in _ordered_tables(engine):
-            rows = c.execute(text(f'SELECT * FROM "{name}"')).mappings().all()
+            rows = c.execute(text(f"SELECT * FROM {_q(engine, name)}")).mappings().all()
             data["tables"][name] = [{k: _jsonable(v) for k, v in r.items()} for r in rows]
     blob = _fernet().encrypt(gzip.compress(json.dumps(data).encode()))
     with open(out, "wb") as f:
@@ -99,17 +111,17 @@ def restore(path, yes, replace=False):
     if missing:
         sys.exit(f"Start the application once against the new database first (missing tables: {missing})")
     with engine.begin() as c:
-        filled = [n for n in data["tables"] if c.execute(text(f'SELECT COUNT(*) FROM "{n}"')).scalar()]
+        filled = [n for n in data["tables"] if c.execute(text(f"SELECT COUNT(*) FROM {_q(engine, n)}")).scalar()]
         if filled and not replace:
             sys.exit(f"These tables already have rows: {filled}. Re-run with --replace to wipe the target "
                      f"database first (only ever do this on a new, empty deployment).")
         for name in reversed(list(data["tables"])):  # children first
-            c.execute(text(f'DELETE FROM "{name}"'))
+            c.execute(text(f"DELETE FROM {_q(engine, name)}"))
         for name, rows in data["tables"].items():
             for r in rows:
-                cols = ", ".join(f'"{k}"' for k in r)
+                cols = ", ".join(_q(engine, k) for k in r)
                 vals = ", ".join(f":{k}" for k in r)
-                c.execute(text(f'INSERT INTO "{name}" ({cols}) VALUES ({vals})'), r)
+                c.execute(text(f'INSERT INTO {_q(engine, name)} ({cols}) VALUES ({vals})'), r)
         if engine.dialect.name == "postgresql":  # move id sequences past the restored rows
             for name in data["tables"]:
                 c.execute(text(f"SELECT setval(pg_get_serial_sequence('\"{name}\"', 'id'), "
