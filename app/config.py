@@ -12,6 +12,12 @@ def _db_url():
         if url.startswith(prefix):
             url = "postgresql+psycopg2://" + url[len(prefix):]
             break
+    # ServerByt MariaDB: mysql:// becomes mysql+pymysql:// with utf8mb4.
+    # A URL that already names its driver (mysql+pymysql://) is left alone.
+    if url.startswith("mysql://"):
+        url = "mysql+pymysql://" + url[len("mysql://"):]
+        if "?" not in url:
+            url += "?charset=utf8mb4"
     return url
 
 
