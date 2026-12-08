@@ -18,7 +18,7 @@ def services():
     if request.args.get("institution"):
         q = q.join(Institution).filter(Institution.code == request.args["institution"])
     if request.args.get("q"):
-        like = f"%{request.args[q]}%"
+        like = f"%{request.args['q']}%"
         # MySQL has no ilike; LIKE is case-insensitive under utf8mb4_unicode_ci,
         # so search behaviour is unchanged.
         q = q.filter(Service.name.like(like) | Service.description.like(like))
