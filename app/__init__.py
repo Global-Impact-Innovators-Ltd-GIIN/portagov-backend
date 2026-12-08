@@ -97,11 +97,18 @@ def _ensure_columns():
         "institution": {"guidelines": "TEXT", "contact_phone": "VARCHAR(30)", "contact_email": "VARCHAR(120)"},
         "service": {"seed_version": "INTEGER DEFAULT 0", "workflow": "TEXT", "validity_months": "INTEGER",
                     "renewal_code": "VARCHAR(40)"},
+        # File hashes: the models define sha256 on these tables, but older
+        # databases (including the migrated ServerByt copy) may lack it.
+        "document": {"sha256": "VARCHAR(64)"},
+        "biometric_record": {"sha256": "VARCHAR(64)"},
+        "locker_item": {"sha256": "VARCHAR(64)"},
     }
     insp = inspect(db.engine)
     for table, cols in wanted.items():
         have = {c["name"] for c in insp.get_columns(table)}
         for name, ddl in cols.items():
             if name not in have:
-                db.session.execute(text(f'ALTER TABLE "{table}" ADD COLUMN {name} {ddl}'))
+                # Backticks, not double quotes: MySQL treats "..." as a string
+                # literal, and `user` is a reserved word in MySQL.
+                db.session.execute(text(f"ALTER TABLE `{table}` ADD COLUMN {name} {ddl}"))
     db.session.commit()

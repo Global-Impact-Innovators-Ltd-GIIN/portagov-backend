@@ -19,7 +19,9 @@ def services():
         q = q.join(Institution).filter(Institution.code == request.args["institution"])
     if request.args.get("q"):
         like = f"%{request.args['q']}%"
-        q = q.filter(Service.name.ilike(like) | Service.description.ilike(like))
+        # MySQL has no ilike; LIKE is case-insensitive under utf8mb4_unicode_ci,
+        # so search behaviour is unchanged.
+        q = q.filter(Service.name.like(like) | Service.description.like(like))
     items = q.order_by(Service.category, Service.name).all()
     return jsonify([s.to_dict() for s in items])
 
